@@ -1,0 +1,20 @@
+# Made by the builds
+/build/
+/work/
+__pycache__/
+
+# Local notes, backups and research, some of it with files of the game
+/backup/
+/preview/
+/CLAUDE.md
+/NOTES.md
+/stock-clouds.jpg
+/tools/effdir-editor/
+/tools/scripts/check_fx.sh
+/tools/scripts/dump_clouds.py
+/tools/scripts/exe_read.py
+/tools/scripts/extract_frames.ps1
+
+# Only the submodule belongs here
+/external/*
+!/external/gzcom-dll
