@@ -19,6 +19,7 @@
 #include "Log.h"
 #include "Menu.h"
 #include "Version.h"
+#include "RegionPicture.h"
 #include "Renderer.h"
 #include "Settings.h"
 #include "StockClouds.h"
@@ -52,6 +53,7 @@ namespace {
 	bool gSupported = false;
 	bool gConnected = false;
 	bool gInCity = false;
+	bool gPictureChosen = false;                // which clouds go on the region map, for the pictures of one saving
 	bool gBroken = false;                       // drawing has failed, the game keeps its own clouds
 	Renderer gRenderer;
 
@@ -163,7 +165,84 @@ namespace {
 		gSky.SetOften(s.often);
 	}
 
+	void SetCloud(CloudField::Cloud const& c, float opacity, float* place, float* shape) {
+		place[0] = c.x;
+		place[1] = c.y - kCloudCentre;
+		place[2] = c.z;
+		place[3] = c.presence;
+		uint32_t h = c.id * 2654435761u;
+		h ^= h >> 15;
+		CloudKindInfo const& kind = kCloudKindInfo[c.kind];
+		shape[0] = float(kind.firstShape + int(h % uint32_t(kind.shapes)));     // of the baked sheet
+		shape[1] = (0.85f + 0.30f * float((h >> 8) & 255u) / 255.0f) * kind.size * c.size;
+		shape[2] = float((h >> 16) & 255u);         // place in the noise
+		shape[3] = opacity;
+	}
+
+	struct Places { float place[CloudField::kMaxClouds][4], shape[CloudField::kMaxClouds][4]; };
+
+	void Paint(Driver::Frame const& frame, GameView const& view, float const (&sun)[3], float const (&gust)[4], Places const& clouds) {
+		float const city[4]{view.cityX, view.cityZ, float(gField.Count()), float(gTime)}, roll[2]{gGust.rollX, gGust.rollZ};
+		gRenderer.Set("bActive", 1);
+		gRenderer.Set("fOrigin", view.origin, 3);
+		gRenderer.Set("fRight", view.right, 3);
+		gRenderer.Set("fDown", view.down, 3);
+		gRenderer.Set("fForward", view.forward, 3);
+		gRenderer.Set("fSun", sun, 3);
+		gRenderer.Set("fLight", view.light, 3);
+		gRenderer.Set("fGust", gust, 4);
+		gRenderer.Set("fRoll", roll, 2);
+		gRenderer.Set("fStreak", gStreak, 2);
+		gRenderer.Set("fCity", city, 4);
+		gRenderer.Set("fClouds", clouds.place[0], CloudField::kMaxClouds * 4);
+		gRenderer.Set("fShapes", clouds.shape[0], CloudField::kMaxClouds * 4);
+		if (gRenderer.Draw(frame.device, frame.context, frame.picture, frame.depth)) return;
+		gBroken = true;
+		Log::Line("renderer: %s. The game keeps its own clouds", gRenderer.Error());
+		StockClouds::SetSpritesHidden(false);
+	}
+
+	// Nothing moves here: the game lays several pictures over each other.
+	void DrawRegionPicture(Driver::Frame const& frame) {
+		static uint32_t whole = 0;              // one bit for each cloud
+		bool const first = !gPictureChosen;
+		Settings const& settings = SettingsFile::Get();
+		GameView view{};
+		if (!settings.enabled || !settings.regionMap || gBroken || !gRenderer.Baked() || gField.Empty() ||
+		    !GameViewReader::Read(float(frame.width), float(frame.height), view)) return;
+		Places clouds{};
+		int const count = gField.Count();
+		for (int i = 0; i < count; ++i) SetCloud(gField[i], 1.0f, clouds.place[i], clouds.shape[i]);
+		if (first) {
+			gPictureChosen = true;
+			whole = 0;
+			std::vector<unsigned char> shapes, ground;
+			if (!gRenderer.ReadShapes(frame.context, shapes) || !Renderer::ReadGround(frame.context, frame.depth, ground)) {
+				Log::Line("region map: the picture cannot be read, no clouds on it");
+				return;
+			}
+			int found = 0;
+			for (int i = 0; i < count; ++i)
+				if (gField[i].presence > 0.0f &&
+				    RegionPicture::Whole(view, clouds.place[i], clouds.shape[i], gStreak, shapes, ground, int(frame.width), int(frame.height))) {
+					whole |= 1u << i;
+					++found;
+				}
+			Log::Line("region map: %d of %d clouds are whole", found, count);
+		}
+		if (!whole) return;
+		for (int i = 0; i < count; ++i)
+			if (!(whole >> i & 1)) clouds.place[i][3] = 0.0f;
+		float const calm[4]{};
+		Paint(frame, view, view.sun, calm, clouds);
+	}
+
 	void OnDraw(Driver::Frame const& frame) {
+		RegionPicture::Moment const moment = RegionPicture::Now(frame.caller);
+		if (moment == RegionPicture::Moment::Picture) DrawRegionPicture(frame);
+		else gPictureChosen = false;
+		if (moment != RegionPicture::Moment::City) return;
+
 		double const now = Clock();
 		if (SettingsFile::Refresh(now)) {
 			ApplySettings(SettingsFile::Get());
@@ -212,7 +291,7 @@ namespace {
 			v = float(mouse.y) / float(client.bottom);
 		}
 
-		float places[CloudField::kMaxClouds * 4]{}, shapes[CloudField::kMaxClouds * 4]{};
+		Places clouds{};
 		std::vector<Melt> melt;
 		bool visible = false;
 		for (int i = 0; i < count; ++i) {
@@ -223,44 +302,16 @@ namespace {
 			for (Melt const& m : gMelt)
 				if (m.id == c.id) value = m.value + (target - m.value) * (1.0f - std::exp(-delta / 0.18f));
 			melt.push_back({c.id, value});
-			places[i * 4 + 0] = c.x;
-			places[i * 4 + 1] = c.y - kCloudCentre;
-			places[i * 4 + 2] = c.z;
-			places[i * 4 + 3] = c.presence;
-			uint32_t h = c.id * 2654435761u;
-			h ^= h >> 15;
-			CloudKindInfo const& kind = kCloudKindInfo[c.kind];
-			shapes[i * 4 + 0] = float(kind.firstShape + int(h % uint32_t(kind.shapes)));    // of the baked sheet
-			shapes[i * 4 + 1] = (0.85f + 0.30f * float((h >> 8) & 255u) / 255.0f) * kind.size * c.size;
-			shapes[i * 4 + 2] = float((h >> 16) & 255u);                // place in the noise
-			shapes[i * 4 + 3] = value * gZoom;
+			SetCloud(c, value * gZoom, clouds.place[i], clouds.shape[i]);
 			visible |= c.presence > 0.0f && value * gZoom > 0.002f;
 		}
 		gMelt.swap(melt);
 
-		float const city[4]{view.cityX, view.cityZ, float(count), float(gTime)};
-		float const gust[4]{gGust.leanX, gGust.leanZ, gGust.strength, 0.0f}, roll[2]{gGust.rollX, gGust.rollZ};
+		float const gust[4]{gGust.leanX, gGust.leanZ, gGust.strength, 0.0f};
 		// Close to the ground there is nothing to draw, only the noise to bake for later
 		if (!visible && gRenderer.Baked()) return;
-		gRenderer.Set("bActive", 1);
-		gRenderer.Set("fOrigin", view.origin, 3);
-		gRenderer.Set("fRight", view.right, 3);
-		gRenderer.Set("fDown", view.down, 3);
-		gRenderer.Set("fForward", view.forward, 3);
-		gRenderer.Set("fSun", gSun, 3);
-		gRenderer.Set("fLight", view.light, 3);
-		gRenderer.Set("fGust", gust, 4);
-		gRenderer.Set("fRoll", roll, 2);
-		gRenderer.Set("fStreak", gStreak, 2);
-		gRenderer.Set("fCity", city, 4);
-		gRenderer.Set("fClouds", places, int(std::size(places)));
-		gRenderer.Set("fShapes", shapes, int(std::size(shapes)));
-		if (!gRenderer.Draw(frame.device, frame.context, frame.picture, frame.depth)) {
-			gBroken = true;
-			Log::Line("renderer: %s. The game keeps its own clouds", gRenderer.Error());
-			StockClouds::SetSpritesHidden(false);
-			return;
-		}
+		Paint(frame, view, gSun, gust, clouds);
+		if (gBroken) return;
 		static double nextReport = now + 20.0;
 		if (now >= nextReport) {
 			nextReport = now + 60.0;

@@ -8,6 +8,7 @@ Real volumetric clouds for SimCity 4 Deluxe, instead of the flat cloud sprites o
 - Seven kinds, from cumulus to cirrus, each at its own height. The sky changes by itself, or stays as you choose.
 - Wind carries them across the city, gusts bend and tear them.
 - They cast shadows, follow the game's light by day and night, and fade under the mouse cursor and when you zoom in.
+- If you like, they also appear on the region map after saving a city (off by default).
 - Buildings cover them correctly, and the interface is always on top.
 - A menu inside the game, in English or Russian. Changes show at once.
 

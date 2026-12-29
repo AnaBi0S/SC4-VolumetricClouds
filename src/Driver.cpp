@@ -1,6 +1,7 @@
 #include "Driver.h"
 #include <psapi.h>
 #include <wrl/client.h>
+#include <intrin.h>
 #include <iterator>
 #include "Log.h"
 
@@ -42,8 +43,8 @@ namespace {
 		return true;
 	}
 
-	void DrawClouds() {
-		Driver::Frame frame{gDevice, gContext, nullptr, nullptr, gWindow, 0, 0};
+	void DrawClouds(void const* caller) {
+		Driver::Frame frame{gDevice, gContext, nullptr, nullptr, gWindow, 0, 0, caller};
 		ComPtr<ID3D11RenderTargetView> picture;
 		ComPtr<ID3D11DepthStencilView> depthView;
 		gContext->OMGetRenderTargets(1, &picture, &depthView);
@@ -68,7 +69,7 @@ namespace {
 
 	bool __fastcall DrawHook(void* self, void* edx) {
 		bool const drawn = gGameDraw(self, edx);
-		if (drawn && gDevice && gDraw) DrawClouds();
+		if (drawn && gDevice && gDraw) DrawClouds(_ReturnAddress());
 		return drawn;
 	}
 

@@ -12,6 +12,7 @@ namespace Driver {
 		ID3D11Texture2D* depth;
 		HWND window;
 		unsigned width, height;
+		void const* caller;             // the place in the game that has asked for the picture
 	};
 	using DrawFunction = void (*)(Frame const&);
 	using LostFunction = void (*)();        // the device is about to go: release everything made with it

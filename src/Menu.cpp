@@ -48,6 +48,7 @@ namespace {
 		{kQualityLabel + 1, "Medium", "Среднее"},
 		{kQualityLabel + 2, "High", "Высокое"},
 		{kMeltLabel, "Fade under the cursor", "Таять под курсором"},
+		{kRegionLabel, "Clouds on the region map", "Облака на карте региона"},
 		{kEnabledLabel, "Clouds of this mod (off = the game's own)", "Облака мода (выкл. = облака игры)"},
 		{kSliderLabel + 0, "Number of clouds", "Количество"},
 		{kSliderLabel + 1, "Wind", "Ветер"},
@@ -148,6 +149,7 @@ namespace {
 		for (int i = 0; i <= kCloudKinds; ++i) SetOn(kSkyRadio + uint32_t(i), s.sky == i);
 		for (int i = 0; i < 3; ++i) SetOn(kQualityRadio + uint32_t(i), s.quality == i);
 		SetOn(kMeltCheck, s.melt);
+		SetOn(kRegionCheck, s.regionMap);
 		SetOn(kEnabledCheck, s.enabled);
 		for (int i = 0; i < kCloudKinds; ++i) {
 			SetSlider(kOftenSlider + uint32_t(i), Nearest(s.often[i], 0.0f, kOftenStep, kOftenSteps));
@@ -178,6 +180,7 @@ namespace {
 		if (Within(id, kSkyRadio, kCloudKinds + 1)) s.sky = int(id - kSkyRadio);
 		else if (Within(id, kQualityRadio, 3)) s.quality = int(id - kQualityRadio);
 		else if (id == kMeltCheck) s.melt = !s.melt;
+		else if (id == kRegionCheck) s.regionMap = !s.regionMap;
 		else if (id == kEnabledCheck) s.enabled = !s.enabled;
 		else if (id == kDefaults) {
 			Settings const usual;
@@ -214,7 +217,7 @@ namespace {
 		int32_t x = 0, y = 0;
 		if (window != gMenu || !manager || !manager->GetCursorRelativePosition(window, x, y)) return false;
 		struct Pair { uint32_t label, control; int count; };
-		constexpr Pair pairs[] = {{kSkyLabel, kSkyRadio, kCloudKinds + 1}, {kQualityLabel, kQualityRadio, 3}, {kMeltLabel, kMeltCheck, 1}, {kEnabledLabel, kEnabledCheck, 1}};
+		constexpr Pair pairs[] = {{kSkyLabel, kSkyRadio, kCloudKinds + 1}, {kQualityLabel, kQualityRadio, 3}, {kMeltLabel, kMeltCheck, 1}, {kRegionLabel, kRegionCheck, 1}, {kEnabledLabel, kEnabledCheck, 1}};
 		for (Pair const& p : pairs)
 			for (uint32_t i = 0; i < uint32_t(p.count); ++i) {
 				cIGZWin* const label = window->GetChildWindowFromIDRecursive(p.label + i);

@@ -20,6 +20,64 @@ namespace {
 	}
 }
 
+namespace {
+	// Calls row(y, data) for every row of the texture
+	template <typename Row> bool ReadTexture(ID3D11DeviceContext* context, ID3D11Texture2D* texture, Row row) {
+		Microsoft::WRL::ComPtr<ID3D11Device> device;
+		Microsoft::WRL::ComPtr<ID3D11Texture2D> copy;
+		D3D11_TEXTURE2D_DESC desc;
+		texture->GetDevice(&device);
+		texture->GetDesc(&desc);
+		if (desc.SampleDesc.Count != 1 || desc.MipLevels != 1 || desc.ArraySize != 1) return false;
+		desc.Usage = D3D11_USAGE_STAGING;
+		desc.BindFlags = desc.MiscFlags = 0;
+		desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+		if (FAILED(device->CreateTexture2D(&desc, nullptr, &copy))) return false;
+		context->CopyResource(copy.Get(), texture);
+		D3D11_MAPPED_SUBRESOURCE map;
+		if (FAILED(context->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &map))) return false;
+		for (UINT y = 0; y < desc.Height; ++y) row(y, static_cast<unsigned char const*>(map.pData) + size_t(y) * map.RowPitch);
+		context->Unmap(copy.Get(), 0);
+		return true;
+	}
+}
+
+bool Renderer::ReadShapes(ID3D11DeviceContext* context, std::vector<unsigned char>& shapes) {
+	if (!Baked()) return false;
+	for (size_t i = 0; i < surfaces.size(); ++i) {
+		if (std::strcmp(kTextures[i].name, "Sheet") != 0) continue;
+		Ref<ID3D11Texture2D> texture;
+		size_t const pitch = size_t(kTextures[i].width) * 2;
+		shapes.resize(pitch * kTextures[i].height);
+		return SUCCEEDED(surfaces[i].resource.As(&texture)) &&
+		       ReadTexture(context, texture.Get(), [&](UINT y, unsigned char const* data) { std::memcpy(&shapes[y * pitch], data, pitch); });
+	}
+	return false;
+}
+
+bool Renderer::ReadGround(ID3D11DeviceContext* context, ID3D11Texture2D* depth, std::vector<unsigned char>& ground) {
+	constexpr float kSky = 0.9999f;         // as in the shader
+	D3D11_TEXTURE2D_DESC desc;
+	depth->GetDesc(&desc);
+	if (DepthFormat(desc.Format) == DXGI_FORMAT_UNKNOWN) return false;
+	ground.resize(size_t(desc.Width) * desc.Height);
+	return ReadTexture(context, depth, [&](UINT y, unsigned char const* data) {
+		unsigned char* const out = &ground[size_t(y) * desc.Width];
+		auto const words = reinterpret_cast<uint32_t const*>(data);
+		auto const floats = reinterpret_cast<float const*>(data);
+		for (UINT x = 0; x < desc.Width; ++x) {
+			float value;
+			switch (desc.Format) {
+			case DXGI_FORMAT_R24G8_TYPELESS: value = float(words[x] & 0xFFFFFFu) / 16777215.0f; break;
+			case DXGI_FORMAT_R32G8X24_TYPELESS: value = floats[x * 2]; break;
+			case DXGI_FORMAT_R32_TYPELESS: value = floats[x]; break;
+			default: value = float(reinterpret_cast<uint16_t const*>(data)[x]) / 65535.0f; break;
+			}
+			out[x] = value < kSky;
+		}
+	});
+}
+
 void Renderer::Defaults() {
 	if (!uniforms.empty()) return;
 	uniforms.resize(kUniformSize);

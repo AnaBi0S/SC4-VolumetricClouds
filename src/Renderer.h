@@ -15,6 +15,11 @@ public:
 	bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTargetView* picture, ID3D11Texture2D* depth);
 	void Release();
 
+	// Both wait for the graphics card, so they are not for every frame.
+	// Shapes: pairs of body and top, as in tSheet. Ground: 1 where the city is, 0 where there is nothing behind.
+	bool ReadShapes(ID3D11DeviceContext* context, std::vector<unsigned char>& shapes);
+	static bool ReadGround(ID3D11DeviceContext* context, ID3D11Texture2D* depth, std::vector<unsigned char>& ground);
+
 	bool Baked() const;                     // the noise is ready
 	char const* Error() const { return error; }     // of the last failed Draw
 	float Milliseconds() const { return milliseconds; }     // of the graphics card, smoothed; 0 = not known yet

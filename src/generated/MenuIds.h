@@ -26,5 +26,7 @@ namespace MenuIds {
 	constexpr uint32_t kEnabledLabel = 0x5D1C1601;
 	constexpr uint32_t kMeltCheck = 0x5D1C1602;
 	constexpr uint32_t kMeltLabel = 0x5D1C1603;
+	constexpr uint32_t kRegionCheck = 0x5D1C1604;
+	constexpr uint32_t kRegionLabel = 0x5D1C1605;
 	constexpr uint32_t kMenuButton = 0x5D1C1700;
 }

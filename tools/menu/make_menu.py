@@ -11,7 +11,7 @@ SLIDERS = ["Clouds", "Wind", "Gusts", "Shape change", "Density", "Raggedness", "
 ID = dict(Title=0x5D1C1000, CloseX=0x5D1C1001, Close=0x5D1C1002, Defaults=0x5D1C1003, SkyHeader=0x5D1C1010, OftenHeader=0x5D1C1011,
           QualityHeader=0x5D1C1012, SkyRadio=0x5D1C1100, SkyLabel=0x5D1C1180, OftenSlider=0x5D1C1200, OftenValue=0x5D1C1280,
           Slider=0x5D1C1300, SliderValue=0x5D1C1380, SliderLabel=0x5D1C1400, QualityRadio=0x5D1C1500, QualityLabel=0x5D1C1580,
-          EnabledCheck=0x5D1C1600, EnabledLabel=0x5D1C1601, MeltCheck=0x5D1C1602, MeltLabel=0x5D1C1603, MenuButton=0x5D1C1700)
+          EnabledCheck=0x5D1C1600, EnabledLabel=0x5D1C1601, MeltCheck=0x5D1C1602, MeltLabel=0x5D1C1603, RegionCheck=0x5D1C1604, RegionLabel=0x5D1C1605, MenuButton=0x5D1C1700)
 
 def flags(pbuff="no", alpha="no", focus="yes", ignore="no", move="yes"):
     return (f"winflag_visible=yes winflag_enabled=yes winflag_moveable={move} winflag_sizeable=no winflag_sortable=no winflag_pbuff={pbuff} "
@@ -36,7 +36,7 @@ def slider(ident, x, y, w):
     return (f"   <LEGACY clsid=GZWinSlider iid=IGZWinSlider id=0x{ident:08x} {area(x, y, w, 18)} fillcolor=(0,0,0) {flags(alpha='yes')} "
             f"minmaxvalue=(0,100) direction=horizontal image={{46a006b0,46a006a7}} initvalue=0 >")
 
-W, H = 720, 396
+W, H = 720, 420
 RADIO, CHECK, CLOSE, PUSH = "{1abe787d,14416246}", "{1abe787d,14416245}", "{46a006b0,144161f9}", "{46a006b0,144161eb}"
 def menu():
     out = ["# SC4 Volumetric Clouds: menu", window(ID["MenuButton"] and MENU_WINDOW, 0, 0, W, H, "{46a006b0,144161ee}", "yes", "yes"), "<CHILDREN>",
@@ -51,7 +51,8 @@ def menu():
         x = 98 + i * 84
         out += [button(ID["QualityRadio"] + i, x, 271, 16, 16, RADIO, "radiocheck"), text(ID["QualityLabel"] + i, x + 18, 268, 64, 22, name)]
     out += [button(ID["MeltCheck"], 20, 297, 16, 16, CHECK, "radiocheck"), text(ID["MeltLabel"], 40, 294, 306, 22, "Fade under the cursor"),
-            button(ID["EnabledCheck"], 20, 321, 16, 16, CHECK, "radiocheck"), text(ID["EnabledLabel"], 40, 318, 306, 22, "Clouds of this mod")]
+            button(ID["RegionCheck"], 20, 321, 16, 16, CHECK, "radiocheck"), text(ID["RegionLabel"], 40, 318, 306, 22, "Clouds on the region map"),
+            button(ID["EnabledCheck"], 20, 345, 16, 16, CHECK, "radiocheck"), text(ID["EnabledLabel"], 40, 342, 306, 22, "Clouds of this mod")]
     for i, name in enumerate(SLIDERS):
         y = 46 + i * 29
         out += [text(ID["SliderLabel"] + i, 372, y, 146, 22, name), slider(ID["Slider"] + i, 522, y + 2, 130), text(ID["SliderValue"] + i, 656, y, 44, 22, "1", align="rightcenter")]

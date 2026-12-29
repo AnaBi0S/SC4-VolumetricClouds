@@ -19,6 +19,7 @@ struct Settings {
 	float shadow = 0.35f;
 	bool melt = true;                   // under the cursor
 	int quality = 1;                    // 0 low, 1 medium, 2 high
+	bool regionMap = false;             // clouds in the picture of the city on the region map
 	bool menuButton = true;
 	int language = 0;                   // of the menu: 0 as the game, 1 English, 2 Russian
 

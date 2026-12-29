@@ -3,9 +3,11 @@
 //
 // stand -o out.png [-frames N] [-dt ms] [-time ms] [-yaw deg] [-pitch deg] [-world units] [-daylight 0..1] [-kind a[,b]]
 //       [-clouds N] [-seed N] [-city metres] [-base metres] [-melt 0..1] [-gust x,z,strength,rollx,rollz]
+//       [-region 0|1] (the picture for the region map, cut along the ground: 1 = only whole clouds)
 //       [-set constant=v[,v,v]] [-crop x,y,w,h]
 
 #include "../../src/CloudKinds.h"
+#include "../../src/RegionPicture.h"
 #include "../../src/Renderer.h"
 #include <algorithm>
 #include <cmath>
@@ -108,10 +110,11 @@ static const float kSpread[5][2] = {{0.42f, 0.45f}, {-0.02f, 0.0f}, {0.88f, 0.05
 int main(int argc, char **argv) {
 	std::string output = "out.png";
 	std::map<std::string, std::vector<float>> overrides;
-	int frames = 90, crop[4] = {}; int cloudCount = 5, cloudSeed = 1; float citySize = 2048, gust[5] = {}, streak = 20, cloudBase = 700, melt = 1, dt = 16.667f, yaw = 25, pitch = 40, world = 1881.4f, daylight = 1, startTime = 0;
+	int frames = 90, region = -1, crop[4] = {}; int cloudCount = 5, cloudSeed = 1; float citySize = 2048, gust[5] = {}, streak = 20, cloudBase = 700, melt = 1, dt = 16.667f, yaw = 25, pitch = 40, world = 1881.4f, daylight = 1, startTime = 0;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i]; auto next = [&] { return std::string(++i < argc ? argv[i] : ""); };
 		if (a == "-o") output = next();
+		else if (a == "-region") region = atoi(next().c_str());
 		else if (a == "-frames") frames = atoi(next().c_str()); else if (a == "-dt") dt = (float)atof(next().c_str());
 		else if (a == "-time") startTime = (float)atof(next().c_str());
 		else if (a == "-yaw") yaw = (float)atof(next().c_str()); else if (a == "-pitch") pitch = (float)atof(next().c_str());
@@ -197,6 +200,17 @@ int main(int argc, char **argv) {
 	for (int f = 0; f < frames; ++f) {
 		context->CopyResource(picture.Get(), sceneColor.resource.Get());
 		for (const char *name : {"bActive", "fOrigin", "fRight", "fDown", "fForward", "fSun", "fLight", "fGust", "fRoll", "fStreak", "fCity", "fClouds", "fShapes"}) set(name, game(name, startTime + f * dt));
+		if (region == 1 && renderer.Baked()) {
+			GameView view{}; std::vector<unsigned char> shapes, ground;
+			auto copy = [&](const char *name, float *to) { std::vector<float> v = game(name, 0); std::copy(v.begin(), v.end(), to); };
+			copy("fOrigin", view.origin); copy("fRight", view.right); copy("fDown", view.down); copy("fForward", view.forward);
+			std::vector<float> places = game("fClouds", 0), forms = game("fShapes", 0), way = game("fStreak", 0); int whole = 0;
+			if (!renderer.ReadShapes(context.Get(), shapes) || !Renderer::ReadGround(context.Get(), depth.Get(), ground)) { printf("FAILED to read back\n"); return 6; }
+			for (int i = 0; i < cloudCount; ++i)
+				if (RegionPicture::Whole(view, &places[i * 4], &forms[i * 4], way.data(), shapes, ground, W, H)) ++whole; else places[i * 4 + 3] = 0;
+			set("fClouds", places);
+			if (f == frames - 1) printf("%d of %d clouds are whole\n", whole, cloudCount);
+		}
 		for (auto &o : overrides) set(o.first.c_str(), o.second);
 		QueryPerformanceCounter(&t0);
 		if (!renderer.Draw(device.Get(), context.Get(), rtv.Get(), depth.Get())) { printf("FAILED %s\n", renderer.Error()); return 5; }
@@ -208,6 +222,13 @@ int main(int argc, char **argv) {
 	printf("state of the game %s\n", r2 == rtv && d2 == dsv && s2 == ds && ref == 7 && p2 == ps && t2 == sceneDepth.srv && one == 1 && v2.Width == W ? "kept" : "LOST");
 	printf("TOTAL %.3f ms on the card, %.3f ms of the processor\n", renderer.Milliseconds(), frames > 45 ? cpu / (frames - 45) : 0);
 	context->CopyResource(back.resource.Get(), picture.Get());
+	if (region >= 0) {      // as the game cuts it out
+		std::vector<unsigned char> ground; Renderer::ReadGround(context.Get(), depth.Get(), ground);
+		CD3D11_TEXTURE2D_DESC cd(DXGI_FORMAT_R8G8B8A8_UNORM, W, H, 1, 1, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ | D3D11_CPU_ACCESS_WRITE); ComPtr<ID3D11Texture2D> cut; Check(device->CreateTexture2D(&cd, nullptr, &cut), "cut");
+		context->CopyResource(cut.Get(), back.resource.Get()); D3D11_MAPPED_SUBRESOURCE m; Check(context->Map(cut.Get(), 0, D3D11_MAP_READ_WRITE, 0, &m), "cut map");
+		for (UINT y = 0; y < H; ++y) for (UINT x = 0; x < W; ++x) if (!ground[y * W + x]) reinterpret_cast<unsigned *>(static_cast<BYTE *>(m.pData) + y * m.RowPitch)[x] = 0xFF000000;
+		context->Unmap(cut.Get(), 0); context->CopyResource(back.resource.Get(), cut.Get());
+	}
 	SavePng(device.Get(), context.Get(), static_cast<ID3D11Texture2D *>(back.resource.Get()), output.c_str(), crop);
 	renderer.Release();
 	return 0;

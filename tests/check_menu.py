@@ -35,6 +35,6 @@ for (t, g, i), d in files.items():
     check(not over, f"nothing overlaps {over}")
 code = (R / "src/Menu.cpp").read_text("utf-8")
 for name, extra in re.findall(r"\{k(\w+)(?: \+ (\d))?, \"", code): check(ids[name] + int(extra or 0) in seen, f"{name}+{extra or 0} exists") if ids[name] + int(extra or 0) not in seen else None
-for name, n in dict(SkyRadio=8, SkyLabel=8, OftenSlider=7, OftenValue=7, Slider=10, SliderValue=10, SliderLabel=10, QualityRadio=3, QualityLabel=3, EnabledCheck=1, MeltCheck=1, MenuButton=1, Close=1, CloseX=1, Defaults=1).items():
+for name, n in dict(SkyRadio=8, SkyLabel=8, OftenSlider=7, OftenValue=7, Slider=10, SliderValue=10, SliderLabel=10, QualityRadio=3, QualityLabel=3, EnabledCheck=1, MeltCheck=1, RegionCheck=1, RegionLabel=1, MenuButton=1, Close=1, CloseX=1, Defaults=1).items():
     check(all(ids[name] + k in seen for k in range(n)), f"{name} x{n}")
 print("all passed" if not bad else f"{bad} FAILED"); sys.exit(bad != 0)

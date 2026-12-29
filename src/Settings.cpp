@@ -26,6 +26,7 @@ WindSpeed = 2          ; how fast clouds drift; 0 = still, 1 = like the game's o
 Gusts = 1              ; how much clouds bend and tear when the wind turns; 0 = not at all | 0 to 2 | 1
 Change = 1             ; how fast clouds change their shape by themselves; 0 = never | 0 to 5 | 1
 MeltUnderCursor = on   ; clouds fade under the mouse cursor | on, off | on
+RegionMap = off        ; clouds on the region map after saving a city; only whole ones, none cut at the edge | on, off | off
 
 [Kinds]
 ; How often each kind comes while Sky = auto; 0 = never, 1 = usual, 3 = three times the usual chance
@@ -113,7 +114,7 @@ Language = auto        ; of the menu; auto = as the game | auto, English, Russia
 		{"Shadow", &Settings::shadow, 0.0f, 1.0f},
 	};
 	struct Toggle { char const* name; bool Settings::*value; };
-	constexpr Toggle kToggles[] = {{"Enabled", &Settings::enabled}, {"MeltUnderCursor", &Settings::melt}, {"MenuButton", &Settings::menuButton}};
+	constexpr Toggle kToggles[] = {{"Enabled", &Settings::enabled}, {"MeltUnderCursor", &Settings::melt}, {"RegionMap", &Settings::regionMap}, {"MenuButton", &Settings::menuButton}};
 	struct Choice { char const* name; int Settings::*value; int count; char const* names[3]; };
 	constexpr Choice kChoices[] = {{"Quality", &Settings::quality, 3, {"low", "medium", "high"}}, {"Language", &Settings::language, 3, {"auto", "English", "Russian"}}};
 

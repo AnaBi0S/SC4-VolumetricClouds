@@ -12,6 +12,7 @@
 #include "../src/Sky.h"
 #include "../src/Driver.h"
 #include "../src/Log.h"
+#include "../src/RegionPicture.h"
 #include "../src/Renderer.h"
 #include "../src/Settings.h"
 #include "../src/StockClouds.h"
@@ -84,6 +85,28 @@ static void TestDriver() {
 		context->CopyResource(copy, picture); D3D11_MAPPED_SUBRESOURCE m{}; context->Map(copy, 0, D3D11_MAP_READ, 0, &m); uint32_t const v = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(m.pData) + y * m.RowPitch)[x]; context->Unmap(copy, 0); copy->Release(); return v; };
 	printf("      cloud %06X, corner %06X\n", pixel(320, 180) & 0xFFFFFF, pixel(4, 4) & 0xFFFFFF);
 	CHECK((pixel(320, 180) & 0xFF) > 60 && (pixel(4, 4) & 0xFFFFFF) == 0x006600);
+	{
+		// The region map: which clouds lie over the ground as a whole
+		GameView view{{0, 3000, 0}, {1600, 0, 0}, {0, 0, 900}, {0, -6000, 0}};
+		std::vector<unsigned char> shapes, ground;
+		float const shape[4]{0, 0.6f, 0, 1}, streak[2]{1, 0};
+		auto whole = [&](float x, float z) { float const place[4]{x, 700, z, 1}; return RegionPicture::Whole(view, place, shape, streak, shapes, ground, 640, 360); };
+		CHECK(testRenderer.ReadShapes(context, shapes) && Renderer::ReadGround(context, depth, ground) && ground.size() == 640 * 360);
+		CHECK(!whole(800, 450));                                                // nothing but sky
+		context->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 0.5f, 0);
+		CHECK(Renderer::ReadGround(context, depth, ground) && whole(800, 450));
+		CHECK(!whole(60, 450) && !whole(1590, 450) && !whole(800, 20) && !whole(-3000, 450));
+		for (int y = 0; y < 360; ++y) ground[size_t(y) * 640 + 320] = 0;        // the ground ends under it
+		CHECK(!whole(800, 450) && whole(400, 450));
+		context->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1, 0);
+		int& working = *reinterpret_cast<int*>(0x00B2304C);
+		CHECK(reinterpret_cast<uint8_t*>(&working) > space && reinterpret_cast<uint8_t*>(&working) < space + sizeof(space));
+		auto now = [](uintptr_t caller) { return RegionPicture::Now(reinterpret_cast<void const*>(caller)); };
+		using RegionPicture::Moment;
+		working = 0; CHECK(now(0x005DE3F0) == Moment::City && now(0x00700000) == Moment::City);
+		working = 1; CHECK(now(0x005DE3F0) == Moment::Picture && now(0x005DE4AC) == Moment::Other && now(0x005DE950) == Moment::City && now(0x00700000) == Moment::Other);
+		working = 0;
+	}
 	drawResult = false; city(); CHECK(cloudDraws == 60); drawResult = true;      // the city was not drawn
 	frame.event = 2; frameCallback(&frame, nullptr); CHECK(losses == 1 && !testRenderer.Baked());
 	city(); CHECK(cloudDraws == 60);                                            // no device
@@ -361,7 +384,7 @@ int main(int count, char** arguments) {
 		Settings const usual, file = Settings::Parse(Settings::DefaultText(), complain);
 		CHECK(complaints == 0 && usual == file);     // the file says what the defaults are
 		Settings const s = Settings::Parse("\xEF\xBB\xBF; x\r\n[Clouds]\r\n sky = CIRRUS ; why not\r\nAmount=0,5\r\nEnabled=no\r\nStratus = 0\r\nquality= High", complain);
-		CHECK(complaints == 0 && s.sky == Cirrus + 1 && s.amount == 0.5f && !s.enabled && s.often[Stratus] == 0 && s.quality == 2 && s.windSpeed == 2);
+		CHECK(complaints == 0 && s.sky == Cirrus + 1 && s.amount == 0.5f && !s.enabled && s.often[Stratus] == 0 && s.quality == 2 && s.windSpeed == 2 && !s.regionMap && Settings::Parse("RegionMap = on", nullptr).regionMap);
 		Settings const bad = Settings::Parse("WindSpeed = 99\nShadow = nan\nDensity = 1x\nSky = green\nAmount\nFoo = 1\nGusts =\n= 3", complain);
 		CHECK(complaints == 8 && bad.windSpeed == 10 && bad.shadow == 0.35f && bad.density == 1 && bad.sky == 0 && bad.gusts == 1);
 	}
