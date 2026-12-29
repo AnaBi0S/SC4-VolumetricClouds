@@ -18,7 +18,7 @@ public:
 	// Both wait for the graphics card, so they are not for every frame.
 	// Shapes: pairs of body and top, as in tSheet. Ground: 1 where the city is, 0 where there is nothing behind.
 	bool ReadShapes(ID3D11DeviceContext* context, std::vector<unsigned char>& shapes);
-	static bool ReadGround(ID3D11DeviceContext* context, ID3D11Texture2D* depth, std::vector<unsigned char>& ground);
+	static bool ReadDepth(ID3D11DeviceContext* context, ID3D11Texture2D* depth, std::vector<float>& values);
 
 	bool Baked() const;                     // the noise is ready
 	char const* Error() const { return error; }     // of the last failed Draw

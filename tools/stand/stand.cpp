@@ -32,7 +32,7 @@ static const UINT W = 2560, H = 1440;
 // Orthographic city: ground plane, side walls, boxes for buildings. The view centre looks
 // at the target point and has depth 0.5.
 static const char kScene[] = R"(
-cbuffer C : register(b0) { float yaw, pitch, world, scale, daylight, aspect, pad0, pad1; };
+cbuffer C : register(b0) { float yaw, pitch, world, scale, daylight, aspect, map, pad; };
 float4 VS(uint id : SV_VertexID) : SV_Position { float2 uv = float2((id << 1) & 2, id & 2); return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }
 float H1(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
 float N2(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f);
@@ -60,7 +60,7 @@ void PS(float4 p : SV_Position, out float4 color : SV_Target0, out float depth :
     float3 a = float3(260 + q.x * 128 + 20 * k, 270, 110 + q.y * 88), b = a + float3(40 + 30 * h, 10 + 35 * k + (h > .85 ? 170 : 0), 40);
     if (Box(o, f, a, b, t, m)) c = lerp(float3(.55, .5, .46), float3(.45, .33, .28), k) * (m.y > 0 ? 1 : abs(m.x) > 0 ? .62 : .8); }
   c *= lerp(float3(.33, .33, .5), 1, daylight);
-  color = float4(c, 1); depth = t >= scale ? 1 : t / scale;
+  color = float4(c, 1); depth = t >= scale ? (map > 0 ? .95 : 1) : t / scale;     // the picture for the region map has something behind the city
 }
 )";
 
@@ -145,7 +145,7 @@ int main(int argc, char **argv) {
 	Check(D3DCompile(kScene, sizeof(kScene) - 1, nullptr, nullptr, nullptr, "VS", "vs_5_0", 0, 0, &vsCode, &error), "scene vs");
 	if (FAILED(D3DCompile(kScene, sizeof(kScene) - 1, nullptr, nullptr, nullptr, "PS", "ps_5_0", 0, 0, &psCode, &error))) { printf("%s\n", (char *)error->GetBufferPointer()); return 3; }
 	device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &sceneVS); device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &scenePS);
-	const float sceneConstants[8] = {yaw * kDeg, pitch * kDeg, world, scale, daylight, (float)W / H, 0, 0};
+	const float sceneConstants[8] = {yaw * kDeg, pitch * kDeg, world, scale, daylight, (float)W / H, region >= 0 ? 1.0f : 0.0f, 0};
 	CD3D11_BUFFER_DESC sceneDesc(sizeof(sceneConstants), D3D11_BIND_CONSTANT_BUFFER); D3D11_SUBRESOURCE_DATA init = {sceneConstants}; ComPtr<ID3D11Buffer> sceneCB; device->CreateBuffer(&sceneDesc, &init, &sceneCB);
 	{
 		ID3D11RenderTargetView *rt[2] = {sceneColor.rtv.Get(), sceneDepth.rtv.Get()}; context->OMSetRenderTargets(2, rt, nullptr);
@@ -193,6 +193,13 @@ int main(int argc, char **argv) {
 	context->OMSetRenderTargets(1, rtv.GetAddressOf(), dsv.Get());
 
 	Renderer renderer;
+	auto mapView = [&] {
+		GameView view{}; view.cityX = view.cityZ = 2048;
+		auto copy = [&](const char *name, float *to) { std::vector<float> v = game(name, 0); std::copy(v.begin(), v.end(), to); };
+		copy("fOrigin", view.origin); copy("fRight", view.right); copy("fDown", view.down); copy("fForward", view.forward);
+		return view;
+	};
+	auto mapGround = [&](const GameView &view) { std::vector<float> values; if (!Renderer::ReadDepth(context.Get(), depth.Get(), values)) exit(6); return RegionPicture::Ground(view, values, W, H); };
 	auto set = [&](const char *name, const std::vector<float> &v) {
 		if (!renderer.Set(name, v.data(), (int)v.size()) && !renderer.Set(name, (int)v[0])) { printf("no constant %s\n", name); exit(1); }
 	};
@@ -201,11 +208,10 @@ int main(int argc, char **argv) {
 		context->CopyResource(picture.Get(), sceneColor.resource.Get());
 		for (const char *name : {"bActive", "fOrigin", "fRight", "fDown", "fForward", "fSun", "fLight", "fGust", "fRoll", "fStreak", "fCity", "fClouds", "fShapes"}) set(name, game(name, startTime + f * dt));
 		if (region == 1 && renderer.Baked()) {
-			GameView view{}; std::vector<unsigned char> shapes, ground;
-			auto copy = [&](const char *name, float *to) { std::vector<float> v = game(name, 0); std::copy(v.begin(), v.end(), to); };
-			copy("fOrigin", view.origin); copy("fRight", view.right); copy("fDown", view.down); copy("fForward", view.forward);
+			GameView view = mapView(); std::vector<unsigned char> shapes;
 			std::vector<float> places = game("fClouds", 0), forms = game("fShapes", 0), way = game("fStreak", 0); int whole = 0;
-			if (!renderer.ReadShapes(context.Get(), shapes) || !Renderer::ReadGround(context.Get(), depth.Get(), ground)) { printf("FAILED to read back\n"); return 6; }
+			if (!renderer.ReadShapes(context.Get(), shapes)) { printf("FAILED to read back\n"); return 6; }
+			std::vector<unsigned char> ground = mapGround(view);
 			for (int i = 0; i < cloudCount; ++i)
 				if (RegionPicture::Whole(view, &places[i * 4], &forms[i * 4], way.data(), shapes, ground, W, H)) ++whole; else places[i * 4 + 3] = 0;
 			set("fClouds", places);
@@ -223,7 +229,7 @@ int main(int argc, char **argv) {
 	printf("TOTAL %.3f ms on the card, %.3f ms of the processor\n", renderer.Milliseconds(), frames > 45 ? cpu / (frames - 45) : 0);
 	context->CopyResource(back.resource.Get(), picture.Get());
 	if (region >= 0) {      // as the game cuts it out
-		std::vector<unsigned char> ground; Renderer::ReadGround(context.Get(), depth.Get(), ground);
+		std::vector<unsigned char> ground = mapGround(mapView());
 		CD3D11_TEXTURE2D_DESC cd(DXGI_FORMAT_R8G8B8A8_UNORM, W, H, 1, 1, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ | D3D11_CPU_ACCESS_WRITE); ComPtr<ID3D11Texture2D> cut; Check(device->CreateTexture2D(&cd, nullptr, &cut), "cut");
 		context->CopyResource(cut.Get(), back.resource.Get()); D3D11_MAPPED_SUBRESOURCE m; Check(context->Map(cut.Get(), 0, D3D11_MAP_READ_WRITE, 0, &m), "cut map");
 		for (UINT y = 0; y < H; ++y) for (UINT x = 0; x < W; ++x) if (!ground[y * W + x]) reinterpret_cast<unsigned *>(static_cast<BYTE *>(m.pData) + y * m.RowPitch)[x] = 0xFF000000;

@@ -8,7 +8,7 @@ Real volumetric clouds for SimCity 4 Deluxe, instead of the flat cloud sprites o
 - Seven kinds, from cumulus to cirrus, each at its own height. The sky changes by itself, or stays as you choose.
 - Wind carries them across the city, gusts bend and tear them.
 - They cast shadows, follow the game's light by day and night, and fade under the mouse cursor and when you zoom in.
-- If you like, they also appear on the region map after saving a city (off by default).
+- If you like, whole clouds also appear on the region map after saving a city (off by default).
 - Buildings cover them correctly, and the interface is always on top.
 - A menu inside the game, in English or Russian. Changes show at once.
 
@@ -16,9 +16,11 @@ Real volumetric clouds for SimCity 4 Deluxe, instead of the flat cloud sprites o
 
 ![The menu, drawn from its layout; the game uses its own fonts](docs/menu.png)
 
+![Whole clouds on the region map](docs/region.jpg)
+
 **Tested on one PC so far** (RTX 3060 Ti, Windows 11, 2560x1440), in play sessions of several hours. There the clouds take about
 2 to 3 ms of graphics card time per frame at medium quality. At high quality it was 4 to 5 ms most of the time and up to 11 ms.
-If the game gets slower, choose low quality in the menu. Very large cities and other graphics cards still need testing: reports are welcome.
+If the game gets slower, choose low quality in the menu. Other graphics cards still need testing: reports are welcome.
 
 ## Requirements
 
@@ -40,6 +42,9 @@ To remove the mod, delete them and `SC4VolumetricClouds.ini`. Saved cities are n
 
 Click the cloud button at the top right of the city view. The settings are kept in `SC4VolumetricClouds.ini` beside the DLL,
 which the mod makes at the first start. Every value there has a description, and the file can be edited while the game runs.
+
+On screens higher than 1024 pixels the game itself leaves out a part of the ground or water in the region map picture of large cities. That is an old bug of the game, not of the clouds; the
+[Region Thumbnail Fix](https://github.com/memo33/sc4-thumbnail-fix-dll) by memo repairs it and works together with this mod.
 
 If something is wrong, look into `Logs/SC4VolumetricClouds.log` in the game's folder. Please attach it to a bug report.
 

@@ -1,4 +1,5 @@
 #include "RegionPicture.h"
+#include <cmath>
 #include <cstdint>
 #include "CloudKinds.h"
 
@@ -12,6 +13,9 @@ namespace {
 	constexpr int kSheetWidth = 1024, kSheetCells = 8, kCell = 128;     // of the baked shapes
 	constexpr float kShapeMetres = 1230.0f;
 	constexpr int kFaint = 13;              // of 255: thinner parts cannot be seen
+	constexpr float kSky = 0.9999f;         // depth, as in the shader
+	constexpr float kEdge = 4.0f;           // metres inside the city, to leave out its walls
+	constexpr float kSeaLevel = 250.0f;     // the lowest surface of a city
 	constexpr float kMargin = 5.0f;         // pixels, because clouds are drawn at half the size and smoothed
 }
 
@@ -19,6 +23,25 @@ RegionPicture::Moment RegionPicture::Now(void const* caller) {
 	auto const from = reinterpret_cast<uintptr_t>(caller);
 	if (*reinterpret_cast<int const volatile*>(kWorking) <= 0 || from == kViewRestored) return Moment::City;
 	return from == kCityPicture ? Moment::Picture : Moment::Other;
+}
+
+std::vector<unsigned char> RegionPicture::Ground(GameView const& view, std::vector<float> const& depth, int width, int height) {
+	std::vector<unsigned char> ground(size_t(width) * size_t(height));
+	if (depth.size() != ground.size() || std::fabs(view.forward[1]) < 1.0f) return ground;
+	auto const inCity = [&](float x, float z) { return x > kEdge && z > kEdge && x < view.cityX - kEdge && z < view.cityZ - kEdge; };
+	for (int y = 0; y < height; ++y)
+		for (int x = 0; x < width; ++x) {
+			size_t const at = size_t(y) * size_t(width) + size_t(x);
+			float const d = depth[at], u = (float(x) + 0.5f) / float(width), v = (float(y) + 0.5f) / float(height);
+			if (!(d < kSky)) continue;
+			float start[3];
+			for (int i = 0; i < 3; ++i) start[i] = view.origin[i] + view.right[i] * u + view.down[i] * v;
+			// Also at the level of the sea, in case the depth is not what we think
+			float const sea = (kSeaLevel - start[1]) / view.forward[1];
+			ground[at] = start[1] + view.forward[1] * d > -1.0f && inCity(start[0] + view.forward[0] * d, start[2] + view.forward[2] * d) &&
+			             inCity(start[0] + view.forward[0] * sea, start[2] + view.forward[2] * sea);
+		}
+	return ground;
 }
 
 bool RegionPicture::Whole(GameView const& view, float const* place, float const* shape, float const* streak, std::vector<unsigned char> const& shapes,

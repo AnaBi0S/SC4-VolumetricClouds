@@ -216,11 +216,14 @@ namespace {
 		if (first) {
 			gPictureChosen = true;
 			whole = 0;
-			std::vector<unsigned char> shapes, ground;
-			if (!gRenderer.ReadShapes(frame.context, shapes) || !Renderer::ReadGround(frame.context, frame.depth, ground)) {
+			std::vector<unsigned char> shapes;
+			std::vector<float> depth;
+			if (!gRenderer.ReadShapes(frame.context, shapes) || !Renderer::ReadDepth(frame.context, frame.depth, depth)) {
 				Log::Line("region map: the picture cannot be read, no clouds on it");
 				return;
 			}
+			std::vector<unsigned char> const ground = RegionPicture::Ground(view, depth, int(frame.width), int(frame.height));
+			size_t const seen = size_t(std::count(ground.begin(), ground.end(), 1));
 			int found = 0;
 			for (int i = 0; i < count; ++i)
 				if (gField[i].presence > 0.0f &&
@@ -228,7 +231,8 @@ namespace {
 					whole |= 1u << i;
 					++found;
 				}
-			Log::Line("region map: %d of %d clouds are whole", found, count);
+			Log::Line("region map: %d of %d clouds are whole, the city is %.0f%% of the picture, depth %.4f in the corner and %.4f in the middle", found, count,
+			          100.0 * double(seen) / double(ground.size()), depth.front(), depth[depth.size() / 2 + frame.width / 2]);
 		}
 		if (!whole) return;
 		for (int i = 0; i < count; ++i)

@@ -55,14 +55,13 @@ bool Renderer::ReadShapes(ID3D11DeviceContext* context, std::vector<unsigned cha
 	return false;
 }
 
-bool Renderer::ReadGround(ID3D11DeviceContext* context, ID3D11Texture2D* depth, std::vector<unsigned char>& ground) {
-	constexpr float kSky = 0.9999f;         // as in the shader
+bool Renderer::ReadDepth(ID3D11DeviceContext* context, ID3D11Texture2D* depth, std::vector<float>& values) {
 	D3D11_TEXTURE2D_DESC desc;
 	depth->GetDesc(&desc);
 	if (DepthFormat(desc.Format) == DXGI_FORMAT_UNKNOWN) return false;
-	ground.resize(size_t(desc.Width) * desc.Height);
+	values.resize(size_t(desc.Width) * desc.Height);
 	return ReadTexture(context, depth, [&](UINT y, unsigned char const* data) {
-		unsigned char* const out = &ground[size_t(y) * desc.Width];
+		float* const out = &values[size_t(y) * desc.Width];
 		auto const words = reinterpret_cast<uint32_t const*>(data);
 		auto const floats = reinterpret_cast<float const*>(data);
 		for (UINT x = 0; x < desc.Width; ++x) {
@@ -73,7 +72,7 @@ bool Renderer::ReadGround(ID3D11DeviceContext* context, ID3D11Texture2D* depth, 
 			case DXGI_FORMAT_R32_TYPELESS: value = floats[x]; break;
 			default: value = float(reinterpret_cast<uint16_t const*>(data)[x]) / 65535.0f; break;
 			}
-			out[x] = value < kSky;
+			out[x] = value;
 		}
 	});
 }

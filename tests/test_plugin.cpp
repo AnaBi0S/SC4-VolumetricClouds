@@ -88,16 +88,23 @@ static void TestDriver() {
 	{
 		// The region map: which clouds lie over the ground as a whole
 		GameView view{{0, 3000, 0}, {1600, 0, 0}, {0, 0, 900}, {0, -6000, 0}};
+		view.cityX = 1600; view.cityZ = 900;
 		std::vector<unsigned char> shapes, ground;
+		std::vector<float> values;
+		auto read = [&] { bool const ok = Renderer::ReadDepth(context, depth, values); ground = RegionPicture::Ground(view, values, 640, 360); return ok; };
 		float const shape[4]{0, 0.6f, 0, 1}, streak[2]{1, 0};
 		auto whole = [&](float x, float z) { float const place[4]{x, 700, z, 1}; return RegionPicture::Whole(view, place, shape, streak, shapes, ground, 640, 360); };
-		CHECK(testRenderer.ReadShapes(context, shapes) && Renderer::ReadGround(context, depth, ground) && ground.size() == 640 * 360);
+		CHECK(testRenderer.ReadShapes(context, shapes) && read() && ground.size() == 640 * 360);
 		CHECK(!whole(800, 450));                                                // nothing but sky
 		context->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 0.5f, 0);
-		CHECK(Renderer::ReadGround(context, depth, ground) && whole(800, 450));
+		CHECK(read() && whole(800, 450));
 		CHECK(!whole(60, 450) && !whole(1590, 450) && !whole(800, 20) && !whole(-3000, 450));
 		for (int y = 0; y < 360; ++y) ground[size_t(y) * 640 + 320] = 0;        // the ground ends under it
 		CHECK(!whole(800, 450) && whole(400, 450));
+		view.cityX = 850; CHECK(read() && !whole(800, 450) && whole(400, 450));  // something is drawn there, but it is not the city
+		CHECK(ground[180 * 640 + 337] && !ground[180 * 640 + 338]);             // without the wall at the edge
+		view.cityX = 1600;
+		context->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 0.9f, 0); CHECK(read() && !whole(800, 450));     // far below the city
 		context->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 1, 0);
 		int& working = *reinterpret_cast<int*>(0x00B2304C);
 		CHECK(reinterpret_cast<uint8_t*>(&working) > space && reinterpret_cast<uint8_t*>(&working) < space + sizeof(space));

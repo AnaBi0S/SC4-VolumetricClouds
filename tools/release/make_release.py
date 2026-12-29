@@ -1,7 +1,7 @@
 """Packs build/SC4VolumetricClouds-<version>.zip for the players. Build and test first."""
 import pathlib, re, zipfile
 R = pathlib.Path(__file__).resolve().parents[2]
-version = re.search(r'SC4VC_VERSION "([\d.]+)"', (R / "src/Version.h").read_text()).group(1)
+version = re.search(r'SC4VC_VERSION "([\w.]+)"', (R / "src/Version.h").read_text()).group(1)
 README = f"""SC4 Volumetric Clouds {version}
 Real volumetric clouds for SimCity 4 Deluxe.
 
