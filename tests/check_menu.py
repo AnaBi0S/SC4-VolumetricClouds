@@ -37,4 +37,12 @@ code = (R / "src/Menu.cpp").read_text("utf-8")
 for name, extra in re.findall(r"\{k(\w+)(?: \+ (\d))?, \"", code): check(ids[name] + int(extra or 0) in seen, f"{name}+{extra or 0} exists") if ids[name] + int(extra or 0) not in seen else None
 for name, n in dict(SkyRadio=8, SkyLabel=8, OftenSlider=7, OftenValue=7, Slider=10, SliderValue=10, SliderLabel=10, QualityRadio=3, QualityLabel=3, EnabledCheck=1, MeltCheck=1, RegionCheck=1, RegionLabel=1, MenuButton=1, Close=1, CloseX=1, Defaults=1).items():
     check(all(ids[name] + k in seen for k in range(n)), f"{name} x{n}")
+helps = re.findall(r'\{k(\w+)(?: \+ (\d))?, k(\w+)(?: \+ (\d))?, "([^"]*)", "([^"]*)"\}', code)
+box = {n: (seen[ids[a] + int(i or 0)], seen[ids[b] + int(j or 0)]) for n, (a, i, b, j, _, _) in enumerate(helps)}
+box = {n: (p[0], min(p[1], q[1]), q[2], max(p[3], q[3])) for n, (p, q) in box.items()}
+check(len(helps) == 24 and all(l < r and t < b for l, t, r, b in box.values()), f"{len(helps)} descriptions")
+check(all(any(l <= (seen[ids[n] + k][0] + seen[ids[n] + k][2]) / 2 < r and t <= (seen[ids[n] + k][1] + seen[ids[n] + k][3]) / 2 < b for l, t, r, b in box.values())
+      for n, c in dict(SkyRadio=8, SkyLabel=8, OftenSlider=7, OftenValue=7, Slider=10, SliderValue=10, SliderLabel=10, QualityRadio=3, QualityLabel=3, EnabledCheck=1, MeltCheck=1, RegionCheck=1).items() for k in range(c)), "every setting has a description")
+check(max(len(t) for h in helps for t in h[4:]) <= 80, "descriptions fit into the line")
+check(all(ids[n] in seen for n in ("Version", "Author", "Help")), "version, author and the line for descriptions")
 print("all passed" if not bad else f"{bad} FAILED"); sys.exit(bad != 0)

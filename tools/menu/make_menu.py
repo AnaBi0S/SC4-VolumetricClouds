@@ -11,7 +11,8 @@ SLIDERS = ["Clouds", "Wind", "Gusts", "Shape change", "Density", "Raggedness", "
 ID = dict(Title=0x5D1C1000, CloseX=0x5D1C1001, Close=0x5D1C1002, Defaults=0x5D1C1003, SkyHeader=0x5D1C1010, OftenHeader=0x5D1C1011,
           QualityHeader=0x5D1C1012, SkyRadio=0x5D1C1100, SkyLabel=0x5D1C1180, OftenSlider=0x5D1C1200, OftenValue=0x5D1C1280,
           Slider=0x5D1C1300, SliderValue=0x5D1C1380, SliderLabel=0x5D1C1400, QualityRadio=0x5D1C1500, QualityLabel=0x5D1C1580,
-          EnabledCheck=0x5D1C1600, EnabledLabel=0x5D1C1601, MeltCheck=0x5D1C1602, MeltLabel=0x5D1C1603, RegionCheck=0x5D1C1604, RegionLabel=0x5D1C1605, MenuButton=0x5D1C1700)
+          EnabledCheck=0x5D1C1600, EnabledLabel=0x5D1C1601, MeltCheck=0x5D1C1602, MeltLabel=0x5D1C1603, RegionCheck=0x5D1C1604, RegionLabel=0x5D1C1605,
+          Version=0x5D1C1020, Author=0x5D1C1021, Help=0x5D1C1022, MenuButton=0x5D1C1700)
 
 def flags(pbuff="no", alpha="no", focus="yes", ignore="no", move="yes"):
     return (f"winflag_visible=yes winflag_enabled=yes winflag_moveable={move} winflag_sizeable=no winflag_sortable=no winflag_pbuff={pbuff} "
@@ -36,11 +37,11 @@ def slider(ident, x, y, w):
     return (f"   <LEGACY clsid=GZWinSlider iid=IGZWinSlider id=0x{ident:08x} {area(x, y, w, 18)} fillcolor=(0,0,0) {flags(alpha='yes')} "
             f"minmaxvalue=(0,100) direction=horizontal image={{46a006b0,46a006a7}} initvalue=0 >")
 
-W, H = 720, 420
+W, H = 720, 448
 RADIO, CHECK, CLOSE, PUSH = "{1abe787d,14416246}", "{1abe787d,14416245}", "{46a006b0,144161f9}", "{46a006b0,144161eb}"
 def menu():
     out = ["# SC4 Volumetric Clouds: menu", window(ID["MenuButton"] and MENU_WINDOW, 0, 0, W, H, "{46a006b0,144161ee}", "yes", "yes"), "<CHILDREN>",
-           text(ID["Title"], 16, 8, 600, 24, "Volumetric Clouds", "GenHeader"), button(ID["CloseX"], W - 34, 9, 22, 20, CLOSE)]
+           text(ID["Title"], 16, 8, 500, 24, "Volumetric Clouds", "GenHeader"), text(ID["Version"], W - 140, 8, 100, 22, "v", "GenBodyLight", "rightcenter"), button(ID["CloseX"], W - 34, 9, 22, 20, CLOSE)]
     out += [text(ID["SkyHeader"], 20, 44, 160, 22, "Sky", "GenHeader"), text(ID["OftenHeader"], 186, 44, 160, 22, "How often", "GenHeader")]
     for i, name in enumerate(["Changes by itself"] + KINDS):
         y = 70 + i * 24
@@ -56,6 +57,8 @@ def menu():
     for i, name in enumerate(SLIDERS):
         y = 46 + i * 29
         out += [text(ID["SliderLabel"] + i, 372, y, 146, 22, name), slider(ID["Slider"] + i, 522, y + 2, 130), text(ID["SliderValue"] + i, 656, y, 44, 22, "1", align="rightcenter")]
+    # What the control under the cursor does
+    out += [text(ID["Help"], 20, 374, W - 40, 22, "", "GenBodyLight"), text(ID["Author"], 16, H - 33, 180, 22, "by AnaBi0S", "GenBodyLight")]
     out += [button(ID["Defaults"], W // 2 - 160, H - 37, 150, 30, PUSH, caption="Defaults"), button(ID["Close"], W // 2 + 10, H - 37, 150, 30, PUSH, caption="Close"), "</CHILDREN>", ""]
     return "\r\n".join(out)
 

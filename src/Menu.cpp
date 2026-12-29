@@ -1,5 +1,6 @@
 #include "Menu.h"
 #include <Windows.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -22,6 +23,7 @@
 #include "StringResourceManager.h"
 #include "generated/MenuIds.h"
 #include "Log.h"
+#include "Version.h"
 
 using namespace MenuIds;
 
@@ -61,6 +63,37 @@ namespace {
 		{kSliderLabel + 8, "Light of the sky", "Свет неба"},
 		{kSliderLabel + 9, "Shadow", "Тень"},
 	};
+	// The game has tips for buttons only, so a line at the bottom of the menu tells what is under the cursor:
+	// the rectangle from one element to another.
+	struct Help { uint32_t from, to; char const *english, *russian; };
+	constexpr Help kHelps[] = {
+		{kSkyRadio + 0, kSkyLabel + 0, "The kind of clouds changes every few minutes", "Вид облаков меняется каждые несколько минут"},
+		{kSkyRadio + 1, kSkyLabel + 1, "Only cumulus: separate puffy heaps, fair weather", "Только кучевые: отдельные пышные облака, ясная погода"},
+		{kSkyRadio + 2, kSkyLabel + 2, "Only stratocumulus: wide low lumpy clouds", "Только слоисто-кучевые: широкие низкие комковатые облака"},
+		{kSkyRadio + 3, kSkyLabel + 3, "Only altocumulus: flocks of small tufts, higher up", "Только высококучевые: стаи мелких облачков повыше"},
+		{kSkyRadio + 4, kSkyLabel + 4, "Only cirrus: thin high streaks", "Только перистые: тонкие полосы высоко в небе"},
+		{kSkyRadio + 5, kSkyLabel + 5, "Only stratus: a low even grey sheet", "Только слоистые: низкая ровная серая пелена"},
+		{kSkyRadio + 6, kSkyLabel + 6, "Only altostratus: a high even veil", "Только высокослоистые: высокая ровная дымка"},
+		{kSkyRadio + 7, kSkyLabel + 7, "Only cirrocumulus: very small high ripples", "Только перисто-кучевые: очень мелкая рябь высоко в небе"},
+		{kOftenSlider + 0, kOftenValue + 6, "How often this kind comes while the sky changes by itself; 0 = never", "Как часто приходит этот вид, когда небо меняется само; 0 = никогда"},
+		{kQualityHeader, kQualityLabel + 2, "Higher looks smoother, lower is faster. Choose low if the game gets slower", "Чем выше, тем ровнее облака, чем ниже, тем быстрее игра"},
+		{kMeltCheck, kMeltLabel, "Clouds fade under the mouse cursor, so they do not hide the city", "Облака тают под курсором и не закрывают город"},
+		{kRegionCheck, kRegionLabel, "Whole clouds in the picture of the city on the region map, after you save it", "Целые облака на картинке города на карте региона, после сохранения"},
+		{kEnabledCheck, kEnabledLabel, "Off = the flat clouds of the game come back", "Если выключить, вернутся плоские облака игры"},
+		{kSliderLabel + 0, kSliderValue + 0, "How many clouds there are; 0.5 = half, 2 = twice as many", "Сколько облаков в небе; 0.5 = вдвое меньше, 2 = вдвое больше"},
+		{kSliderLabel + 1, kSliderValue + 1, "How fast clouds drift; 0 = still, 1 = like the game's own clouds", "Как быстро плывут облака; 0 = стоят, 1 = как облака игры"},
+		{kSliderLabel + 2, kSliderValue + 2, "How much clouds bend and tear when the wind turns; 0 = not at all", "Как сильно ветер гнёт и рвёт облака, когда меняется; 0 = никак"},
+		{kSliderLabel + 3, kSliderValue + 3, "How fast clouds change their shape by themselves; 0 = never", "Как быстро облака сами меняют форму; 0 = никогда"},
+		{kSliderLabel + 4, kSliderValue + 4, "How thick clouds are; less = more transparent", "Насколько облака плотные; меньше = прозрачнее"},
+		{kSliderLabel + 5, kSliderValue + 5, "How torn the edges are; 0 = smooth", "Насколько рваные края у облаков; 0 = гладкие"},
+		{kSliderLabel + 6, kSliderValue + 6, "How blurred the edges are; less = sharper", "Насколько размыты края облаков; меньше = резче"},
+		{kSliderLabel + 7, kSliderValue + 7, "Brightness of the sunlit side", "Яркость освещённой стороны облаков"},
+		{kSliderLabel + 8, kSliderValue + 8, "Brightness of the shaded side", "Яркость теневой стороны облаков"},
+		{kSliderLabel + 9, kSliderValue + 9, "How dark the shadows on the ground are; 0 = none", "Насколько тёмные тени на земле; 0 = без теней"},
+		{kDefaults, kDefaults, "Puts all settings back to their first values", "Возвращает все настройки к начальным значениям"},
+	};
+	constexpr Text kNoHelp = {MenuIds::kHelp, "Point at a setting to read what it does", "Наведите курсор на параметр, здесь появится описание"};
+	constexpr Text kAuthorText = {kAuthor, "by AnaBi0S", "Автор: AnaBi0S"};
 	constexpr Text kButtonTexts[] = {{kDefaults, "Defaults", "Сбросить"}, {kClose, "Close", "Закрыть"}};
 	constexpr Text kTip = {kMenuButton, "Volumetric Clouds|Settings of the clouds", "Объёмные облака|Настройки облаков"};
 
@@ -79,6 +112,7 @@ namespace {
 	UINT_PTR gTimer = 0;
 	cIGZWin *gParent = nullptr, *gButton = nullptr, *gMenu = nullptr;
 	cIGZWinProc* gProc = nullptr;
+	int gHelp = -2;                             // the shown one of kHelps, -1 = none under the cursor, -2 = nothing written yet
 	bool gFailed = false, gSyncing = false, gDirty = false, gToggle = false, gHide = false;
 	ULONGLONG gSaveAt = 0;
 	enum class Script { English, Utf8, Ansi } gScript = Script::English;
@@ -226,6 +260,21 @@ namespace {
 		return false;
 	}
 
+	void ShowHelp() {
+		cIGZWinMgr* const manager = gMenu->GetWindowManager();
+		int32_t x = 0, y = 0;
+		int found = -1;
+		if (manager && manager->GetCursorRelativePosition(gMenu, x, y))
+			for (int i = 0; i < int(std::size(kHelps)) && found < 0; ++i) {
+				cIGZWin* const from = gMenu->GetChildWindowFromIDRecursive(kHelps[i].from);
+				cIGZWin* const to = gMenu->GetChildWindowFromIDRecursive(kHelps[i].to);
+				if (from && to && x >= from->GetL() && x < to->GetR() && y >= (std::min)(from->GetT(), to->GetT()) && y < (std::max)(from->GetB(), to->GetB())) found = i;
+			}
+		if (found == gHelp) return;
+		gHelp = found;
+		SetText(MenuIds::kHelp, Translate(found < 0 ? kNoHelp : Text{MenuIds::kHelp, kHelps[found].english, kHelps[found].russian}));
+	}
+
 	class MenuProc final : public cRZBaseWinProc {
 		bool DoWinProcMessage(cIGZWin* window, cGZMessage& message) override {
 			if (gSyncing) return false;
@@ -291,6 +340,9 @@ namespace {
 		if (!gMenu) {
 			gMenu = Create(kMenuWindow);
 			if (!gMenu) return false;
+			gHelp = -2;
+			SetText(kVersion, "v" SC4VC_VERSION);
+			SetText(kAuthor, Translate(kAuthorText));
 			for (Text const& t : kTexts) SetText(t.id, Translate(t));
 			for (Text const& t : kButtonTexts) {
 				cRZAutoRefCount<cIGZWinBtn> control;
@@ -351,6 +403,7 @@ namespace {
 				gDirty = false;
 				Synchronize();
 			}
+			if (gMenu && gMenu->IsVisible()) ShowHelp();
 		}
 		Save(false);
 		busy = false;

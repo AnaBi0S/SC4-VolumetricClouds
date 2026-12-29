@@ -40,7 +40,7 @@ To remove the mod, delete them and `SC4VolumetricClouds.ini`. Saved cities are n
 
 ## Settings
 
-Click the cloud button at the top right of the city view. The settings are kept in `SC4VolumetricClouds.ini` beside the DLL,
+Click the cloud button at the top right of the city view. Point at a setting to read what it does. The settings are kept in `SC4VolumetricClouds.ini` beside the DLL,
 which the mod makes at the first start. Every value there has a description, and the file can be edited while the game runs.
 
 On screens higher than 1024 pixels the game itself leaves out a part of the ground or water in the region map picture of large cities. That is an old bug of the game, not of the clouds; the
