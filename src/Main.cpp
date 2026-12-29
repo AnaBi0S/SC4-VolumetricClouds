@@ -18,6 +18,7 @@
 #include "Sky.h"
 #include "Log.h"
 #include "Menu.h"
+#include "Version.h"
 #include "Renderer.h"
 #include "Settings.h"
 #include "StockClouds.h"
@@ -309,7 +310,7 @@ namespace {
 
 		bool PostAppInit() override {
 			Log::Open(gModule);
-			Log::Line("SC4 Volumetric Clouds, build " __DATE__ " " __TIME__);
+			Log::Line("SC4 Volumetric Clouds " SC4VC_VERSION ", build " __DATE__ " " __TIME__);
 			if (!IsGame641()) {
 				Log::Line("not SimCity 4 1.1.641, doing nothing");
 				return true;

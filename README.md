@@ -2,7 +2,7 @@
 
 Real volumetric clouds for SimCity 4 Deluxe, instead of the flat cloud sprites of the game.
 
-![The seven kinds of clouds on the test stand](docs/kinds.jpg)
+![Clouds over a city](docs/city.jpg)
 
 - Clouds have volume, light and shade, and hang **in the world**: they stay in place when you turn, tilt or scroll the camera.
 - Seven kinds, from cumulus to cirrus, each at its own height. The sky changes by itself, or stays as you choose.
@@ -11,10 +11,13 @@ Real volumetric clouds for SimCity 4 Deluxe, instead of the flat cloud sprites o
 - Buildings cover them correctly, and the interface is always on top.
 - A menu inside the game, in English or Russian. Changes show at once.
 
+![The seven kinds of clouds on the test stand](docs/kinds.jpg)
+
 ![The menu, drawn from its layout; the game uses its own fonts](docs/menu.png)
 
-**Status: early.** Developed and tried on one PC so far (RTX 3060 Ti, Windows 11, 2560x1440), where the clouds take about 1 to 3 ms
-of graphics card time per frame. Large cities, long sessions and other graphics cards still need testing.
+**Tested on one PC so far** (RTX 3060 Ti, Windows 11, 2560x1440), in play sessions of several hours. There the clouds take about
+2 to 3 ms of graphics card time per frame at medium quality. At high quality it was 4 to 5 ms most of the time and up to 11 ms.
+If the game gets slower, choose low quality in the menu. Very large cities and other graphics cards still need testing: reports are welcome.
 
 ## Requirements
 
@@ -25,7 +28,7 @@ The clouds work with the usual camera of the game and with a freely turned and t
 
 ## Installation
 
-Close the game and put both files into the `Plugins` folder in the game's own folder, not into a subfolder:
+Download the zip from [Releases](https://github.com/AnaBi0S/SC4-VolumetricClouds/releases), close the game and put both files into the `Plugins` folder in the game's own folder, not into a subfolder:
 
 - `SC4VolumetricClouds.dll`
 - `SC4VolumetricClouds.dat` (the menu; without it the clouds still work)
