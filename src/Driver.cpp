@@ -2,6 +2,7 @@
 #include <psapi.h>
 #include <wrl/client.h>
 #include <intrin.h>
+#include <cwchar>
 #include <iterator>
 #include "Log.h"
 
@@ -28,6 +29,11 @@ namespace {
 
 	Driver::DrawFunction gDraw = nullptr;
 	Driver::LostFunction gLost = nullptr;
+	Driver::ObjectFunction gObject = nullptr;
+	HMODULE gModule = nullptr;                      // SCD3D11
+	void** gPlace = nullptr;                        // where its object keeps the context, null = the callback lends it
+	void* gOwner = nullptr;                         // that object
+	bool gConnected = false;
 	RegisterFunction gUnregister = nullptr;
 	GameDraw gGameDraw = nullptr;
 	ID3D11Device* gDevice = nullptr;                // valid between the first frame and kBeforeDeviceDestroy
@@ -41,6 +47,79 @@ namespace {
 		*slot = value;
 		VirtualProtect(slot, sizeof(*slot), protection, &protection);
 		return true;
+	}
+
+	HMODULE ModuleOf(void const* address) {
+		HMODULE module = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<wchar_t const*>(address), &module);
+		return module;
+	}
+
+	bool Readable(void const* address, size_t bytes) {
+		MEMORY_BASIC_INFORMATION info{};
+		if (reinterpret_cast<uintptr_t>(address) % sizeof(void*) || !VirtualQuery(address, &info, sizeof(info)) || info.State != MEM_COMMIT || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS))) return false;
+		return static_cast<char const*>(address) + bytes <= static_cast<char const*>(info.BaseAddress) + info.RegionSize;
+	}
+
+	// An object of Direct3D or DXGI: its functions belong to one of the two libraries. The table of them may not:
+	// a context has its own copy.
+	template <typename T> bool Ask(void* candidate, ComPtr<T>& result) {
+		if (!candidate || !Readable(candidate, sizeof(void*))) return false;
+		void* const table = *static_cast<void**>(candidate);
+		if (!Readable(table, sizeof(void*))) return false;
+		wchar_t path[MAX_PATH]{};
+		HMODULE const module = ModuleOf(*static_cast<void**>(table));
+		if (!module || !GetModuleFileNameW(module, path, MAX_PATH)) return false;
+		wchar_t const* const slash = std::wcsrchr(path, L'\\');
+		wchar_t const* const name = slash ? slash + 1 : path;
+		if (_wcsicmp(name, L"d3d11.dll") && _wcsicmp(name, L"dxgi.dll")) return false;
+		return SUCCEEDED(static_cast<IUnknown*>(candidate)->QueryInterface(IID_PPV_ARGS(&result)));
+	}
+
+	void Forget() {
+		if (gLost && gDevice) gLost();
+		if (gPlace) {                               // only then the references are ours
+			gContext->Release();
+			gDevice->Release();
+		}
+		gPlace = nullptr;
+		gOwner = nullptr;
+		gDevice = nullptr;
+		gContext = nullptr;
+		gWindow = nullptr;
+	}
+
+	// The object of SCD3D11 holds the device, the context and the swap chain side by side near its beginning.
+	// They are found by what they are, so another version of SCD3D11 may keep them elsewhere.
+	bool FindDevice() {
+		constexpr size_t kFields = 0x1000 / sizeof(void*), kNear = 8;
+		void* const object = gObject ? gObject() : nullptr;
+		if (!object || !Readable(object, sizeof(void*)) || ModuleOf(*static_cast<void**>(object)) != gModule) return false;
+		void** const fields = static_cast<void**>(object);
+		for (size_t i = 1; i < kFields && Readable(fields + i, sizeof(void*)); ++i) {
+			ComPtr<ID3D11DeviceContext> context;
+			if (!Ask(fields[i], context) || context->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE) continue;
+			for (size_t k = i + 1; k <= i + kNear && Readable(fields + k, sizeof(void*)); ++k) {
+				ComPtr<IDXGISwapChain> chain;
+				DXGI_SWAP_CHAIN_DESC desc{};
+				if (!Ask(fields[k], chain) || FAILED(chain->GetDesc(&desc))) continue;
+				context->GetDevice(&gDevice);
+				gContext = context.Detach();
+				gWindow = desc.OutputWindow;
+				gPlace = fields + i;
+				gOwner = object;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// SCD3D11 may have made a new device since the last picture.
+	void CheckDevice() {
+		if (gUnregister) return;                    // the callback tells
+		if (gPlace && gObject() == gOwner && *gPlace == gContext) return;
+		Forget();
+		if (FindDevice()) Log::Line("driver: a new device");
 	}
 
 	void DrawClouds(void const* caller) {
@@ -69,8 +148,24 @@ namespace {
 
 	bool __fastcall DrawHook(void* self, void* edx) {
 		bool const drawn = gGameDraw(self, edx);
-		if (drawn && gDevice && gDraw) DrawClouds(_ReturnAddress());
+		if (!drawn || !gDraw) return drawn;
+		CheckDevice();
+		if (gDevice) DrawClouds(_ReturnAddress());
 		return drawn;
+	}
+
+	bool HookDraw() {
+		if (gGameDraw) return true;
+		gGameDraw = *reinterpret_cast<GameDraw*>(kDrawSlot);
+		if (WriteSlot(reinterpret_cast<void*>(&DrawHook))) {
+			Log::Line("driver: drawing before the interface");
+			return true;
+		}
+		gGameDraw = nullptr;
+		static bool logged = false;
+		if (!logged) Log::Line("driver: the game's Draw cannot be hooked");
+		logged = true;
+		return false;
 	}
 
 	void __stdcall OnFrame(Context const* frame, void*) {
@@ -85,16 +180,7 @@ namespace {
 		gDevice = frame->device;
 		gContext = frame->context;
 		gWindow = frame->window;
-		if (gGameDraw) return;
-		auto const present = *reinterpret_cast<GameDraw*>(kDrawSlot);
-		gGameDraw = present;
-		if (WriteSlot(reinterpret_cast<void*>(&DrawHook))) Log::Line("driver: drawing before the interface");
-		else {
-			gGameDraw = nullptr;
-			static bool logged = false;
-			if (!logged) Log::Line("driver: the game's Draw cannot be hooked");
-			logged = true;
-		}
+		HookDraw();
 	}
 
 	FARPROC FindExport(char const* name) {
@@ -108,8 +194,8 @@ namespace {
 	}
 }
 
-bool Driver::Connect(DrawFunction draw, LostFunction lost) {
-	if (gUnregister) return true;
+bool Driver::Connect(DrawFunction draw, LostFunction lost, ObjectFunction object) {
+	if (gConnected) return true;
 	auto const enter = reinterpret_cast<RegisterFunction>(FindExport("SCD3D11RegisterFrameCallback"));
 	auto const leave = reinterpret_cast<RegisterFunction>(FindExport("SCD3D11UnregisterFrameCallback"));
 	if (!enter || !leave) {
@@ -118,20 +204,30 @@ bool Driver::Connect(DrawFunction draw, LostFunction lost) {
 	}
 	gDraw = draw;
 	gLost = lost;
+	gObject = object;
+	gModule = ModuleOf(reinterpret_cast<void const*>(enter));
+	if (FindDevice()) {
+		if (!HookDraw()) {
+			Forget();
+			return false;
+		}
+		Log::Line("driver: the device is found, the frame callback stays free");
+		return gConnected = true;
+	}
+	Log::Line("driver: no device in the driver object, trying the frame callback");
 	if (!enter(&OnFrame, nullptr)) {
-		Log::Line("driver: another plugin already uses the only frame callback of SCD3D11");
+		Log::Line("driver: another plugin already uses the only frame callback of SCD3D11, no clouds");
 		return false;
 	}
 	gUnregister = leave;
-	return true;
+	return gConnected = true;
 }
 
 void Driver::Disconnect() {
 	if (gUnregister) gUnregister(&OnFrame, nullptr);
 	gUnregister = nullptr;
-	if (gLost && gDevice) gLost();
-	gDevice = nullptr;
-	gContext = nullptr;
+	Forget();
+	gConnected = false;
 	gDraw = nullptr;
 	// Another plugin may have hooked the same place later. Then ours stays and only passes calls on.
 	if (gGameDraw && *reinterpret_cast<void**>(kDrawSlot) == reinterpret_cast<void*>(&DrawHook)) {

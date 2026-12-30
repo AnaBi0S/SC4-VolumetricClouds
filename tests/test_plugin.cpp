@@ -45,6 +45,60 @@ static int gameDraws = 0, cloudDraws = 0, losses = 0;
 static bool __fastcall FakeDraw(void*, void*) { ++gameDraws; return drawResult; }
 static Renderer testRenderer;
 
+// The driver object of SCD3D11: its own functions, some numbers and pointers, then the device, the context and the swap chain
+struct FakeObject { void* table; uint32_t numbers[60]; ID3D11Texture2D* region; ID3D11Device* device; ID3D11DeviceContext* context; IDXGISwapChain* chain; uint32_t rest[1024]; };
+static FakeObject fakeObject;
+static void* fakeTable[2]{reinterpret_cast<void*>(&FakeDraw), nullptr};
+static int objectDraws = 0;
+static ID3D11Device* objectDevice = nullptr;
+static HWND objectWindow = nullptr;
+
+static void TestDriverObject(void** slot, ID3D11Device* device, ID3D11DeviceContext* context) {
+	HWND const window = CreateWindowW(L"STATIC", L"", WS_OVERLAPPEDWINDOW, 0, 0, 640, 360, nullptr, nullptr, nullptr, nullptr);
+	DXGI_SWAP_CHAIN_DESC desc{}; desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM; desc.SampleDesc.Count = 1; desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; desc.BufferCount = 1; desc.OutputWindow = window; desc.Windowed = TRUE;
+	ID3D11Device* second = nullptr; ID3D11DeviceContext* secondContext = nullptr; IDXGISwapChain* chain = nullptr;
+	CHECK(SUCCEEDED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &desc, &chain, &second, nullptr, &secondContext)));
+	if (!chain) return;
+	auto draw = [](Driver::Frame const& f) { ++objectDraws; objectDevice = f.device; objectWindow = f.window; };
+	auto lost = [] { ++losses; };
+	auto object = []() -> void* { return &fakeObject; };
+	auto city = [&] { return reinterpret_cast<bool(__fastcall*)(void*, void*)>(*slot)(nullptr, nullptr); };
+	fakeObject.table = fakeTable;
+	for (int i = 0; i < 60; ++i) fakeObject.numbers[i] = uint32_t(i) * 0x01010101u;
+	fakeObject.numbers[7] = uint32_t(uintptr_t(&fakeObject)); fakeObject.numbers[9] = uint32_t(uintptr_t(slot));       // pointers to other things
+	fakeObject.device = device; fakeObject.context = context; fakeObject.chain = chain;
+
+	// Another plugin has the callback. The clouds neither need it nor touch it.
+	FrameCallback const theirs = [](FrameContext const*, void*) {};
+	frameCallback = theirs; losses = 0;
+	CHECK(Driver::Connect(draw, lost, object) && frameCallback == theirs && *slot != reinterpret_cast<void*>(&FakeDraw));
+	city(); CHECK(objectDraws == 1 && objectDevice == device && objectWindow == window);
+	// The device is made anew
+	fakeObject.device = nullptr; fakeObject.context = nullptr;
+	city(); city(); CHECK(objectDraws == 1 && losses == 1);
+	ID3D11RenderTargetView* rtv = nullptr; ID3D11DepthStencilView* dsv = nullptr; context->OMGetRenderTargets(1, &rtv, &dsv);
+	CD3D11_TEXTURE2D_DESC pd(DXGI_FORMAT_R8G8B8A8_UNORM, 640, 360, 1, 1, D3D11_BIND_RENDER_TARGET), dd(DXGI_FORMAT_D24_UNORM_S8_UINT, 640, 360, 1, 1, D3D11_BIND_DEPTH_STENCIL);
+	ID3D11Texture2D *picture = nullptr, *depth = nullptr; ID3D11RenderTargetView* rtv2 = nullptr; ID3D11DepthStencilView* dsv2 = nullptr;
+	second->CreateTexture2D(&pd, nullptr, &picture); second->CreateTexture2D(&dd, nullptr, &depth); second->CreateRenderTargetView(picture, nullptr, &rtv2); second->CreateDepthStencilView(depth, nullptr, &dsv2);
+	secondContext->OMSetRenderTargets(1, &rtv2, dsv2);
+	fakeObject.device = second; fakeObject.context = secondContext;
+	city(); CHECK(objectDraws == 2 && objectDevice == second && losses == 1);
+	Driver::Disconnect();
+	CHECK(losses == 2 && frameCallback == theirs && *slot == reinterpret_cast<void*>(&FakeDraw));
+	// Nothing to find and the callback is taken
+	fakeObject.context = nullptr;
+	CHECK(!Driver::Connect(draw, lost, object) && *slot == reinterpret_cast<void*>(&FakeDraw));
+	fakeObject.context = secondContext; fakeObject.table = slot;                // a driver of somebody else
+	CHECK(!Driver::Connect(draw, lost, [] () -> void* { static void* other = nullptr; return &other; }));
+	frameCallback = nullptr;
+	if (rtv) rtv->Release();
+	if (dsv) dsv->Release();
+	secondContext->ClearState(); secondContext->Flush();
+	rtv2->Release(); dsv2->Release(); picture->Release(); depth->Release(); chain->Release(); secondContext->Release();
+	CHECK(second->Release() == 0);
+	DestroyWindow(window);
+}
+
 static void TestDriver() {
 	auto* const slot = reinterpret_cast<void**>(0x00ABABB4);
 	*slot = reinterpret_cast<void*>(&FakeDraw);
@@ -69,7 +123,7 @@ static void TestDriver() {
 		else printf("      %s\n", testRenderer.Error());
 	};
 	CHECK(!testRenderer.Set("nonsense", 1.0f) && !testRenderer.Set("bActive", 1.0f) && !testRenderer.Set("fDensity", 1));
-	CHECK(Driver::Connect(draw, [] { ++losses; testRenderer.Release(); }) && Driver::Connect(draw, nullptr) && frameCallback);
+	CHECK(Driver::Connect(draw, [] { ++losses; testRenderer.Release(); }, nullptr) && Driver::Connect(draw, nullptr, nullptr) && frameCallback);     // no object: the callback
 	FrameContext frame{sizeof(FrameContext), 1, 1, 1, device, context, nullptr, rtv, reinterpret_cast<HWND>(7)};
 	auto city = [&] { return reinterpret_cast<bool(__fastcall*)(void*, void*)>(*slot)(nullptr, nullptr); };
 	CHECK(*slot == reinterpret_cast<void*>(&FakeDraw));
@@ -120,6 +174,7 @@ static void TestDriver() {
 	frame.event = 1; frameCallback(&frame, nullptr); city(); CHECK(cloudDraws == 61 && *slot == hook);      // a new device
 	Driver::Disconnect();
 	CHECK(losses == 2 && !frameCallback && *slot == reinterpret_cast<void*>(&FakeDraw));
+	TestDriverObject(slot, device, context);
 	context->ClearState(); context->Flush();
 	rtv->Release(); dsv->Release(); picture->Release(); depth->Release(); context->Release();
 	CHECK(device->Release() == 0);                                              // nothing of ours is left

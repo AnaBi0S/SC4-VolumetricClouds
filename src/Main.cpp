@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "cIGZFrameWork.h"
+#include "cIGZGraphicSystem2.h"
 #include "cIGZMessage2.h"
 #include "cIGZMessageServer2.h"
 #include "cIGZMessageTarget2.h"
@@ -328,6 +329,11 @@ namespace {
 		gBroken = false;
 	}
 
+	void* GameDriver() {
+		cIGZGraphicSystem2Ptr const system;
+		return system ? reinterpret_cast<void*>(system->GetGDriver()) : nullptr;
+	}
+
 	bool IsGame641() {
 		// First bytes of the functions this mod depends on
 		struct Guard { uintptr_t address; unsigned char bytes[8]; };
@@ -374,7 +380,6 @@ namespace {
 			SettingsFile::Open(gModule);
 			SettingsFile::Refresh(0.0);
 			ApplySettings(SettingsFile::Get());
-			Connect();
 			cIGZMessageServer2Ptr messages;
 			if (messages) {
 				messages->AddNotification(this, kPostCityInit);
@@ -383,7 +388,6 @@ namespace {
 			return true;
 		}
 
-		// If the graphics driver is late, try again on entering a city.
 		bool DoMessage(cIGZMessage2* message) override {
 			if (message->GetType() == kPostCityInit) {
 				LeaveCity();
@@ -399,7 +403,7 @@ namespace {
 
 		void Connect() {
 			if (gConnected || !gSupported) return;
-			gConnected = Driver::Connect(&OnDraw, &OnLost);
+			gConnected = Driver::Connect(&OnDraw, &OnLost, &GameDriver);
 			if (gConnected) Log::Line("driver: SCD3D11 found, stock clouds %s", StockClouds::Install() ? "connected" : "not connected");
 		}
 
